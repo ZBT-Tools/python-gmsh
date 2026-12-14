@@ -4,6 +4,7 @@ import argparse
 
 from .config import DEFAULT_CONFIG_PATH, MeshGeneratorConfig
 from .export import export_to_avl_cgns, export_to_gmsh
+from .surface_export import export_surface_bundle
 from .generator import (
     build_cross_section_topology,
     build_surface_mesh,
@@ -32,12 +33,13 @@ def _resolve_output_mode(args: argparse.Namespace, config: MeshGeneratorConfig) 
         "export_gmsh": args.export_gmsh is not None,
         "export_gmsh_full": args.export_gmsh_full is not None,
         "export_avl_cgns": args.export_avl_cgns is not None,
+        "export_surfaces": args.export_surfaces,
     }
     chosen = [mode for mode, enabled in selections.items() if enabled]
     if len(chosen) > 1:
         raise ValueError(
             "Choose exactly one of --plot-2d, --plot-2d-mesh, --plot-3d-preview, "
-            "--export-gmsh, --export-gmsh-full, or --export-avl-cgns."
+            "--export-gmsh, --export-gmsh-full, --export-avl-cgns, or --export-surfaces."
         )
     if len(chosen) == 1:
         return chosen[0]
@@ -64,6 +66,7 @@ def main() -> None:
     parser.add_argument("--plot-2d", action="store_true", help="Write the 2D topology debug plot.")
     parser.add_argument("--plot-2d-mesh", action="store_true", help="Write the structured 2D mesh debug plot.")
     parser.add_argument("--plot-3d-preview", action="store_true", help="Write the twisted 3D mesh preview plot.")
+    parser.add_argument("--export-surfaces", action="store_true", help="Export fluid boundary STL surfaces using surface_output_dir.")
     parser.add_argument("--export-gmsh", metavar="OUTFILE", default=None, help="Write the fluid-only discrete Gmsh mesh.")
     parser.add_argument("--export-gmsh-full", metavar="OUTFILE", default=None, help="Write the full fluid+solid discrete Gmsh mesh.")
     parser.add_argument("--export-avl-cgns", metavar="OUTFILE", default=None, help="Write the AVL-oriented CGNS multi-domain mesh.")
@@ -148,5 +151,7 @@ def main() -> None:
         export_to_gmsh(volume_mesh, config, outfile=_resolve_outfile(mode, args, config), fluid_only=True)
     elif mode == "export_gmsh_full":
         export_to_gmsh(volume_mesh, config, outfile=_resolve_outfile(mode, args, config), fluid_only=False)
+    elif mode == "export_surfaces":
+        export_surface_bundle(volume_mesh, config)
     else:
         export_to_avl_cgns(volume_mesh, config, outfile=_resolve_outfile(mode, args, config))

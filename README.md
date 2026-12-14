@@ -372,3 +372,39 @@ AVL-side check:
 - Use `--save-all` only as an experiment if zones appear to be missing.
 - If needed, test the fallback conversion manually:
   `gmsh intermediate.msh -format cgns -o test.cgns`
+
+## Export surfaces for particle-resolved CFD
+
+Set these values in `mesh_framework/parameters.json`:
+
+```json
+"output_mode": "export_surfaces",
+"surface_output_dir": "outputs/surfaces",
+"surface_z_min_m": 0.0
+```
+
+Run `python generate_mesh.py`. This writes binary `tube_wall.stl` (the fluid-facing
+wall, ribs, and the inner core wall if present), `inlet.stl`, `outlet.stl`, and
+`surface_manifest.json` in the configured directory. Coordinates are in metres;
+normals point outward from the fluid. The files share vertices at patch seams.
+The exporter replaces these four named files when rerun.
+
+`length` defines the exported section length; `surface_z_min_m` is its global
+lower z coordinate. The twist is anchored at zero rotation at z=0, so sections
+with different starts retain the same physical helix phase. Set `n_z` and the
+cross-section resolutions sufficiently high for the geometric accuracy needed:
+the STL is triangulated from the structured mesh, not an exact CAD surface.
+The exporter checks boundary connectivity and orientation before writing; it
+does not check triangle self-intersections or guarantee packing/mesh quality.
+Run surface diagnostics and inspect the geometry before use. These files do not
+by themselves change the separate Blender packing workflow, which currently
+creates its own smooth wall and caps.
+
+For a smooth upstream extension and a shorter CFD section, set
+`surface_inlet_extension_m` to the entry length and `surface_cfd_z_max_m`
+to the desired global outlet z. The latter is rounded up to a structured axial
+layer. The output then includes `packing_tube_wall.stl`, extending to the
+full `length` for filling, and shorter `tube_wall.stl`, `inlet.stl` and
+`outlet.stl` for CFD. Both use identical rib faces in the shared region. The
+wall includes the upstream end faces of the ribs; inspect the manifest for the
+actual bounds. Set `surface_cfd_z_max_m` to `null` to use the full section.
