@@ -120,14 +120,6 @@ class HelixMeshParams:
 
         if self.output_mode not in valid_output_modes:
             raise ValueError(f"output_mode must be one of: {', '.join(sorted(valid_output_modes))}.")
-        if not self.surface_output_dir:
-            raise ValueError("surface_output_dir must not be empty.")
-        if not math.isfinite(self.surface_z_min_m):
-            raise ValueError("surface_z_min_m must be finite.")
-        if not math.isfinite(self.surface_inlet_extension_m) or self.surface_inlet_extension_m < 0:
-            raise ValueError("surface_inlet_extension_m must be non-negative and finite.")
-        if self.surface_cfd_z_max_m is not None and (not math.isfinite(self.surface_cfd_z_max_m) or not self.surface_z_min_m < self.surface_cfd_z_max_m <= self.surface_z_min_m + self.length):
-            raise ValueError("surface_cfd_z_max_m must be within the ribbed section.")
         if not self.outfile:
             raise ValueError("outfile must not be empty.")
         if self.hex_order not in valid_hex_orders:

@@ -2,3 +2,4 @@ numpy
 pytest
 matplotlib
 gmsh
+h5py

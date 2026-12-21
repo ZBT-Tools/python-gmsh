@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 import math
-import sys
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mesh2d import build_mesh2d
-from params import HelixMeshParams
-from topology import build_topology
+from mesh_framework.geometries.helix_pipe.mesh2d import build_mesh2d
+from mesh_framework.geometries.helix_pipe.params import HelixMeshParams
+from mesh_framework.geometries.helix_pipe.topology import build_topology
 
 
 def _build_default_mesh():

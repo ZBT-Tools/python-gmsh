@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import math
-import sys
-import uuid
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pytest
 
-from extrude import build_mesh3d, hex_signed_volume, plot_3d_preview
-from mesh2d import build_mesh2d
-from params import HelixMeshParams
-from topology import build_topology
+
+from mesh_framework.geometries.helix_pipe.extrude import build_mesh3d, hex_signed_volume, plot_3d_preview
+from mesh_framework.geometries.helix_pipe.mesh2d import build_mesh2d
+from mesh_framework.geometries.helix_pipe.params import HelixMeshParams
+from mesh_framework.geometries.helix_pipe.topology import build_topology
 
 
 def _pitch_angle_for_twist_deg(length: float, diameter: float, twist_deg: float) -> float:
@@ -122,6 +121,15 @@ def test_half_turn_rotates_final_xy() -> None:
         assert math.isclose(y3, -y2, abs_tol=1.0e-10)
 
 
+def test_half_turn_in_one_layer_is_rejected() -> None:
+    params = HelixMeshParams(length=0.012, n_z=1)
+    params.pitch_angle_deg = _pitch_angle_for_twist_deg(params.length, params.diameter, 180.0)
+    mesh2d = build_mesh2d(*build_topology(params))
+
+    with pytest.raises(ValueError, match="Increase n_z"):
+        build_mesh3d(mesh2d, params)
+
+
 def test_hex_volumes_nonzero_and_consistent_orientation() -> None:
     _, _, _, _, mesh3d = _build_default_3d()
     signs: set[int] = set()
@@ -132,9 +140,9 @@ def test_hex_volumes_nonzero_and_consistent_orientation() -> None:
     assert len(signs) == 1
 
 
-def test_plot_3d_preview_writes_file() -> None:
+def test_plot_3d_preview_writes_file(tmp_path) -> None:
     params, _, _, _, mesh3d = _build_default_3d()
-    outfile = Path(__file__).resolve().parents[1] / f"preview_{uuid.uuid4().hex}.png"
+    outfile = tmp_path / "preview.png"
     plot_3d_preview(mesh3d, params, outfile=str(outfile), max_edges=500)
     assert outfile.exists()
     assert outfile.stat().st_size > 0

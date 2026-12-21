@@ -2,30 +2,16 @@ from __future__ import annotations
 
 import argparse
 
-from .config import DEFAULT_CONFIG_PATH, MeshGeneratorConfig
-from .export import export_to_avl_cgns, export_to_gmsh
-from .surface_export import export_surface_bundle
-from .generator import (
-    build_cross_section_topology,
-    build_surface_mesh,
-    build_volume_mesh,
-    plot_cross_section_topology,
-    plot_surface_mesh,
-    plot_volume_preview,
-    summarize_topology,
+from .config import (
+    CGNS_OPTIONS, DEFAULT_CONFIG_PATH, DEFAULT_OUTFILES, HELIX_PARAMETERS, HELIX_RESOLUTION,
+    MSH_MODES, MeshJobConfig, load_job_config, validate_output_options,
 )
-
-DEFAULT_OUTFILES = {
-    "plot_2d": "debug_cross_section.png",
-    "plot_2d_mesh": "debug_cross_section_mesh.png",
-    "plot_3d_preview": "debug_3d_preview.png",
-    "export_gmsh": "structured_geometry.msh",
-    "export_gmsh_full": "structured_geometry_full.msh",
-    "export_avl_cgns": "geometry_multidomain.cgns",
-}
+from .geometry import geometry_factory
+from .writers.avl import write_cgns
+from .writers.gmsh import write_msh
 
 
-def _resolve_output_mode(args: argparse.Namespace, config: MeshGeneratorConfig) -> str:
+def _resolve_output_mode(args: argparse.Namespace, config: MeshJobConfig) -> str:
     selections = {
         "plot_2d": args.plot_2d,
         "plot_2d_mesh": args.plot_2d_mesh,
@@ -46,7 +32,7 @@ def _resolve_output_mode(args: argparse.Namespace, config: MeshGeneratorConfig) 
     return config.output_mode
 
 
-def _resolve_outfile(mode: str, args: argparse.Namespace, config: MeshGeneratorConfig) -> str:
+def _resolve_outfile(mode: str, args: argparse.Namespace, config: MeshJobConfig) -> str:
     if mode == "export_gmsh" and args.export_gmsh is not None:
         return args.export_gmsh
     if mode == "export_gmsh_full" and args.export_gmsh_full is not None:
@@ -55,7 +41,7 @@ def _resolve_outfile(mode: str, args: argparse.Namespace, config: MeshGeneratorC
         return args.export_avl_cgns
     if args.outfile:
         return args.outfile
-    if config.outfile:
+    if mode == config.output_mode and config.outfile:
         return config.outfile
     return DEFAULT_OUTFILES[mode]
 
@@ -71,7 +57,7 @@ def main() -> None:
     parser.add_argument("--export-gmsh-full", metavar="OUTFILE", default=None, help="Write the full fluid+solid discrete Gmsh mesh.")
     parser.add_argument("--export-avl-cgns", metavar="OUTFILE", default=None, help="Write the AVL-oriented CGNS multi-domain mesh.")
     parser.add_argument("--outfile", default=None, help="Generic output path override. If omitted, the value from the JSON configuration is used.")
-    parser.add_argument("--geometry-type", default=None, help="Geometry type selector. Currently supported: helix_pipe.")
+    parser.add_argument("--geometry-type", default=None, help="Geometry type selector.")
     parser.add_argument("--fluid-only", action="store_true", help="For AVL export only: omit the solid volume and export the interface as a wall.")
     parser.add_argument("--gmsh-exe", default=None, help="Path to the Gmsh executable used for CGNS conversion fallback.")
     parser.add_argument("--keep-intermediate", action="store_true", help="Keep the intermediate Gmsh .msh file during AVL export.")
@@ -90,68 +76,41 @@ def main() -> None:
     parser.add_argument("--rib-width-inner", type=float, default=None, help="Override the inner rib width distance in meters.")
     args = parser.parse_args()
 
-    config = MeshGeneratorConfig.from_json(args.config_path)
-    if args.geometry_type is not None:
-        config.geometry_type = args.geometry_type
-    if args.length is not None:
-        config.length = args.length
-    if args.nz is not None:
-        config.n_z = args.nz
-    if args.pitch_angle_deg is not None:
-        config.pitch_angle_deg = args.pitch_angle_deg
-    if args.core_mode is not None:
-        config.core_mode = args.core_mode
-    if args.r_inner_tube is not None:
-        config.r_inner_tube = args.r_inner_tube
-    if args.r_pipe is not None:
-        config.r_pipe = args.r_pipe
-    if args.rib_height is not None:
-        config.rib_height = args.rib_height
-    if args.rib_width_outer is not None:
-        config.rib_width_outer = args.rib_width_outer
-    if args.rib_width_inner is not None:
-        config.rib_width_inner = args.rib_width_inner
-    if args.gmsh_exe is not None:
-        config.gmsh_exe = args.gmsh_exe
-    if args.keep_intermediate:
-        config.keep_intermediate = True
-    if args.intermediate_msh is not None:
-        config.intermediate_msh = args.intermediate_msh
-    if args.save_all:
-        config.save_all = True
-    if args.hex_order is not None:
-        config.hex_order = args.hex_order
-    if args.fluid_only:
-        config.fluid_only = True
-    if args.strip_cgns_prefixes:
-        config.strip_cgns_prefixes = True
-
     try:
-        mode = _resolve_output_mode(args, config)
+        job = load_job_config(args.config_path)
+        mode = _resolve_output_mode(args, job)
+        geometry_type = args.geometry_type if args.geometry_type is not None else job.geometry_type
+        factory = geometry_factory(geometry_type)
+        overrides = {key: getattr(args, key, None) for key in HELIX_PARAMETERS | HELIX_RESOLUTION}
+        overrides["n_z"] = args.nz
+        overrides = {key: value for key, value in overrides.items() if value is not None}
+        if overrides and geometry_type != "helix_pipe":
+            raise ValueError("Helix geometry overrides require geometry_type helix_pipe.")
+        if geometry_type != job.geometry_type and (job.parameters or job.resolution):
+            raise ValueError("Choose a configuration with parameters for the selected geometry_type.")
+        parameters = {**job.parameters, **{key: value for key, value in overrides.items() if key in HELIX_PARAMETERS}}
+        resolution = {**job.resolution, **{key: value for key, value in overrides.items() if key in HELIX_RESOLUTION}}
+        options = job.options_for(mode)
+        if mode == "export_avl_cgns":
+            for key in CGNS_OPTIONS:
+                value = getattr(args, key, None)
+                if value is not None and value is not False:
+                    options[key] = value
+        validate_output_options(mode, options)
+        builder = factory(parameters, resolution, print)
+
+        if mode == "export_surfaces":
+            builder.export_surfaces(options)
+            return
+        outfile = _resolve_outfile(mode, args, job)
+        if mode in MSH_MODES:
+            selection = "fluid" if mode == "export_gmsh" else "all"
+            write_msh(builder.build_mesh(selection), outfile, **options)
+        elif mode == "export_avl_cgns":
+            ordering = builder.cgns_ordering(options.pop("hex_order", None))
+            selection = "fluid" if options.pop("fluid_only", False) else "all"
+            write_cgns(builder.build_mesh(selection), outfile, ordering=ordering, **options)
+        else:
+            builder.plot(mode, outfile)
     except ValueError as exc:
         parser.error(str(exc))
-    config.validate()
-
-    points, patches = build_cross_section_topology(config)
-    print(summarize_topology(patches))
-
-    if mode == "plot_2d":
-        plot_cross_section_topology(points, patches, config, outfile=_resolve_outfile(mode, args, config))
-        return
-
-    surface_mesh = build_surface_mesh(points, patches)
-    if mode == "plot_2d_mesh":
-        plot_surface_mesh(surface_mesh, points, patches, config, outfile=_resolve_outfile(mode, args, config))
-        return
-
-    volume_mesh = build_volume_mesh(surface_mesh, config)
-    if mode == "plot_3d_preview":
-        plot_volume_preview(volume_mesh, config, outfile=_resolve_outfile(mode, args, config))
-    elif mode == "export_gmsh":
-        export_to_gmsh(volume_mesh, config, outfile=_resolve_outfile(mode, args, config), fluid_only=True)
-    elif mode == "export_gmsh_full":
-        export_to_gmsh(volume_mesh, config, outfile=_resolve_outfile(mode, args, config), fluid_only=False)
-    elif mode == "export_surfaces":
-        export_surface_bundle(volume_mesh, config)
-    else:
-        export_to_avl_cgns(volume_mesh, config, outfile=_resolve_outfile(mode, args, config))

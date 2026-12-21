@@ -1,14 +1,14 @@
 import json
 import math
 import struct
+import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from mesh_framework.config import MeshGeneratorConfig
 from mesh_framework.generator import build_cross_section_topology, build_surface_mesh, build_volume_mesh
-from mesh_framework.surface_export import export_surfaces
+from mesh_framework.surface_export import export_surface_bundle, export_surfaces
 
 
 def make_export(path, z_min=0, length=.012, n_z=6, core='center_point'):
@@ -65,11 +65,12 @@ def test_annular_core_is_in_wall_and_boundary_closed(tmp_path):
 
 
 def test_cli_uses_json_surface_configuration(tmp_path):
-    import subprocess
-    root = Path(__file__).resolve().parents[2]
-    config = json.loads((root/'mesh_framework/parameters.json').read_text())
-    config.update(output_mode='export_surfaces', surface_output_dir=str(tmp_path/'out'),
-                  surface_z_min_m=-.004, surface_inlet_extension_m=0, surface_cfd_z_max_m=.004, length=.012, n_z=6)
+    root = Path(__file__).resolve().parents[3]
+    config = json.loads((root/'parameters.json').read_text())
+    config['type']['helix_pipe']['geometry']['length'] = .012
+    config['type']['helix_pipe']['resolution']['n_z'] = 6
+    config['output']['options'].update(directory=str(tmp_path/'out'), z_min_m=-.004,
+                                       inlet_extension_m=0, cfd_z_max_m=.004)
     config_path=tmp_path/'params.json'
     config_path.write_text(json.dumps(config))
     result=subprocess.run([sys.executable, str(root/'generate_mesh.py'), '--config', str(config_path)],
@@ -84,6 +85,32 @@ def test_cli_uses_json_surface_configuration(tmp_path):
     packing = set(read_stl(tmp_path/'out/packing_tube_wall.stl'))
     assert cfd <= packing
     assert manifest['rib_height_m']==.002
+
+
+def test_cli_plot_length_override_ignores_surface_cutoff(tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    result = subprocess.run(
+        [sys.executable, str(root / 'generate_mesh.py'), '--plot-2d', '--length', '0.012'],
+        cwd=tmp_path, capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / 'debug_cross_section.png').is_file()
+
+
+def test_single_domain_rerun_clears_previous_packing_wall(tmp_path):
+    config = MeshGeneratorConfig(
+        length=.012, n_z=2, surface_output_dir=str(tmp_path), surface_cfd_z_max_m=.006,
+    )
+    mesh = build_volume_mesh(build_surface_mesh(*build_cross_section_topology(config)), config)
+    export_surface_bundle(mesh, config)
+    packing_wall = tmp_path / 'packing_tube_wall.stl'
+    assert packing_wall.is_file()
+
+    config.surface_cfd_z_max_m = None
+    export_surface_bundle(mesh, config)
+    assert not packing_wall.exists()
+    manifest = json.loads((tmp_path / 'surface_manifest.json').read_text())
+    assert manifest['z_max_m'] == config.length
 
 
 def test_smooth_inlet_closes_rib_entrances(tmp_path):

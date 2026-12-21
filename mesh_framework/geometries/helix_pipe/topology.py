@@ -9,7 +9,7 @@ from matplotlib.patches import Patch as LegendPatch
 import matplotlib.pyplot as plt
 import numpy as np
 
-from params import HelixMeshParams
+from .params import HelixMeshParams
 
 PatchKind = Literal["fluid", "rib_solid"]
 

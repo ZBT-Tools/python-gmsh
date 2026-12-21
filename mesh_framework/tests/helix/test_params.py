@@ -2,15 +2,13 @@ from __future__ import annotations
 
 import json
 import math
-import sys
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from params import HelixMeshParams
+from mesh_framework.geometries.helix_pipe.params import HelixMeshParams
 
 
 def _pitch_angle_for_twist_deg(length: float, diameter: float, twist_deg: float) -> float:

@@ -1,16 +1,13 @@
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 import math
 from collections import Counter, defaultdict
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from params import HelixMeshParams
-from topology import build_topology, patch_signed_area, point_radius, point_xy, topology_summary
+from mesh_framework.geometries.helix_pipe.params import HelixMeshParams
+from mesh_framework.geometries.helix_pipe.topology import build_topology, patch_signed_area, point_radius, point_xy, topology_summary
 
 
 def _patch_edges(corners: tuple[str, str, str, str]) -> list[tuple[str, str]]:

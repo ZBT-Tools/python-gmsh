@@ -1,0 +1,35 @@
+{
+  "type": {
+    "helix_pipe": {
+      "geometry": {
+        "r_pipe": 0.007,
+        "length": 0.391,
+        "n_ribs": 3,
+        "rib_height": 0.002,
+        "rib_width_outer": 0.002,
+        "rib_width_inner": 0.001,
+        "pitch_angle_deg": 60,
+        "core_mode": "center_point",
+        "core_radius_fraction": 0.15,
+        "r_inner_tube": 0.0015
+      },
+      "resolution": {
+        "n_z": 200,
+        "n_radial_outer": 4,
+        "n_radial_inner": 8,
+        "n_tangential_rib_half": 2,
+        "n_tangential_gap_half": 8,
+        "n_tangential_inner": 8
+      }
+    }
+  },
+  "output": {
+    "mode": "export_surfaces",
+    "options": {
+      "directory": "outputs/surfaces_short_bed",
+      "z_min_m": 0,
+      "inlet_extension_m": 0.02,
+      "cfd_z_max_m": 0.02342835906893015
+    }
+  }
+}

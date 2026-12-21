@@ -1,26 +1,23 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
-import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
 import h5py
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import export_avl
-from export_avl import (
+from mesh_framework.geometries.helix_pipe import export_avl
+from mesh_framework.geometries.helix_pipe.export_avl import (
     build_gmsh_cgns_command,
     convert_msh_to_cgns_with_python_api,
     export_avl_cgns_via_gmsh,
     resolve_gmsh_executable,
     strip_prefixed_cgns_names,
 )
-from export_gmsh import (
+from mesh_framework.geometries.helix_pipe.export_gmsh import (
     FLUID_BOUNDARY_EXPORT_NAMES,
     FLUID_VOLUME_EXPORT_NAME,
     FULL_BOUNDARY_EXPORT_NAMES,
@@ -28,10 +25,10 @@ from export_gmsh import (
     export_gmsh_discrete,
     reorder_hex_for_export,
 )
-from extrude import build_mesh3d
-from mesh2d import build_mesh2d
-from params import HelixMeshParams
-from topology import build_topology
+from mesh_framework.geometries.helix_pipe.extrude import build_mesh3d
+from mesh_framework.geometries.helix_pipe.mesh2d import build_mesh2d
+from mesh_framework.geometries.helix_pipe.params import HelixMeshParams
+from mesh_framework.geometries.helix_pipe.topology import build_topology
 
 
 def _build_default_3d():
@@ -43,13 +40,8 @@ def _build_default_3d():
 
 
 @pytest.fixture
-def workspace_tmpdir() -> Path:
-    root = Path(__file__).resolve().parents[1] / f".tmp-test-export-avl-{uuid.uuid4().hex}"
-    root.mkdir(parents=True, exist_ok=False)
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def workspace_tmpdir(tmp_path) -> Path:
+    return tmp_path
 
 
 def _skip_if_gmsh_unavailable() -> str:
@@ -110,13 +102,13 @@ def test_export_avl_prefers_python_api_before_cli(
     params, _, _, _, mesh3d = _build_default_3d()
     outfile = workspace_tmpdir / "export_avl_python_first.cgns"
 
-    def fake_python_converter(intermediate_msh: str | Path, outfile_path: str | Path, save_all: bool = False) -> None:
+    def fake_python_writer(mesh, config, outfile_path, **kwargs) -> None:
         Path(outfile_path).write_text("python-api-cgns", encoding="utf-8")
 
     def fail_if_cli_used(*args, **kwargs):
         raise AssertionError("CLI fallback should not be used when Python conversion succeeds.")
 
-    monkeypatch.setattr(export_avl, "write_cgns_directly_with_python_api", lambda *args, **kwargs: fake_python_converter("", outfile))
+    monkeypatch.setattr(export_avl, "write_cgns_directly_with_python_api", fake_python_writer)
     monkeypatch.setattr(export_avl, "convert_msh_to_cgns_with_gmsh_executable", fail_if_cli_used)
 
     export_avl_cgns_via_gmsh(
@@ -138,14 +130,14 @@ def test_export_avl_falls_back_to_cli_when_python_api_fails(
     params, _, _, _, mesh3d = _build_default_3d()
     outfile = workspace_tmpdir / "export_avl_cli_fallback.cgns"
 
-    monkeypatch.setattr(
-        export_avl,
-        "write_cgns_directly_with_python_api",
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("python api failed")),
-    )
+    monkeypatch.setattr(export_avl, "resolve_gmsh_python_module", lambda: None)
     monkeypatch.setattr(export_avl, "resolve_gmsh_executable", lambda gmsh_exe="gmsh": "gmsh")
 
     def fake_cli_converter(intermediate_msh: str | Path, outfile_path: str | Path, gmsh_exe: str, save_all: bool = False):
+        msh_text = Path(intermediate_msh).read_text(encoding="ascii")
+        assert msh_text.startswith("$MeshFormat\n2.2 0 8\n")
+        assert FULL_VOLUME_EXPORT_NAMES["fluid"] in msh_text
+        assert FULL_VOLUME_EXPORT_NAMES["rib_solid"] in msh_text
         Path(outfile_path).write_text("cli-cgns", encoding="utf-8")
         return SimpleNamespace(stdout="", stderr="")
 
@@ -155,6 +147,33 @@ def test_export_avl_falls_back_to_cli_when_python_api_fails(
 
     assert outfile.exists()
     assert outfile.read_text(encoding="utf-8") == "cli-cgns"
+
+
+def test_cgns_rejects_output_as_intermediate(workspace_tmpdir: Path) -> None:
+    params = HelixMeshParams(length=0.012, n_z=2)
+    mesh3d = build_mesh3d(build_mesh2d(*build_topology(params)), params)
+    outfile = workspace_tmpdir / "existing.cgns"
+    outfile.write_bytes(b"existing mesh")
+
+    with pytest.raises(ValueError, match="different files"):
+        export_avl_cgns_via_gmsh(mesh3d, params, str(outfile), intermediate_msh=str(outfile))
+
+    assert outfile.read_bytes() == b"existing mesh"
+
+
+def test_cgns_checks_new_output_before_replacing_existing_file(
+    monkeypatch: pytest.MonkeyPatch, workspace_tmpdir: Path
+) -> None:
+    params = HelixMeshParams(length=0.012, n_z=2)
+    mesh3d = build_mesh3d(build_mesh2d(*build_topology(params)), params)
+    outfile = workspace_tmpdir / "existing.cgns"
+    outfile.write_bytes(b"existing mesh")
+    monkeypatch.setattr(export_avl, "write_cgns_directly_with_python_api", lambda *args, **kwargs: None)
+
+    with pytest.raises(RuntimeError, match="missing or empty"):
+        export_avl_cgns_via_gmsh(mesh3d, params, str(outfile))
+
+    assert outfile.read_bytes() == b"existing mesh"
 
 
 def test_export_avl_cgns_via_gmsh_writes_file(workspace_tmpdir: Path) -> None:
@@ -332,11 +351,11 @@ def test_intermediate_gmsh_contains_multidomain_volumes(workspace_tmpdir: Path) 
     assert FULL_VOLUME_EXPORT_NAMES["rib_solid"] in text
 
 
-def test_intermediate_export_default_hex_order_matches_internal_order(workspace_tmpdir: Path) -> None:
+def test_intermediate_export_can_use_internal_hex_order(workspace_tmpdir: Path) -> None:
     params, _, _, _, mesh3d = _build_default_3d()
     intermediate = workspace_tmpdir / "export_default_order_intermediate.msh"
 
-    export_gmsh_discrete(mesh3d, params, outfile=str(intermediate), fluid_only=False)
+    export_gmsh_discrete(mesh3d, params, outfile=str(intermediate), fluid_only=False, hex_order="default")
 
     first_hex = next(hex_element for hex_element in mesh3d.hexes if hex_element.kind == "fluid")
     assert reorder_hex_for_export(first_hex.node_ids, "default") == first_hex.node_ids
@@ -366,7 +385,7 @@ def test_gmsh_command_is_constructed_without_shell_true() -> None:
     command = build_gmsh_cgns_command("input.msh", "output.cgns", "gmsh", save_all=True)
 
     assert isinstance(command, list)
-    assert command == ["gmsh", "input.msh", "-format", "cgns", "-o", "output.cgns", "-save_all"]
+    assert command == ["gmsh", "input.msh", "-0", "-format", "cgns", "-o", "output.cgns", "-save_all"]
 
 
 def test_previous_gmsh_export_still_works(workspace_tmpdir: Path) -> None:
@@ -383,8 +402,8 @@ def test_cli_accepts_hex_order_argument_when_gmsh_available(workspace_tmpdir: Pa
     gmsh_path = _skip_if_gmsh_unavailable()
     outfile = workspace_tmpdir / "cli_hex_order_flip_k.cgns"
     intermediate = workspace_tmpdir / "cli_hex_order_flip_k.msh"
-    script_path = Path(__file__).resolve().parents[1] / "helix_mesh.py"
-    params_path = Path(__file__).resolve().parents[1] / "parameters.json"
+    script_path = Path(__file__).resolve().parents[3] / "helix_mesh" / "helix_mesh.py"
+    params_path = Path(__file__).resolve().parents[3] / "parameters.json"
 
     result = subprocess.run(
         [

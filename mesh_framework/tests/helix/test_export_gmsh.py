@@ -1,16 +1,12 @@
 from __future__ import annotations
 
 import math
-import shutil
-import sys
-import uuid
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from export_gmsh import (
+from mesh_framework.geometries.helix_pipe.export_gmsh import (
     BOUNDARY_NAMES,
     FLUID_BOUNDARY_EXPORT_NAMES,
     FLUID_VOLUME_EXPORT_NAME,
@@ -26,10 +22,10 @@ from export_gmsh import (
     export_gmsh_discrete,
     reorder_hex_for_export,
 )
-from extrude import build_mesh3d
-from mesh2d import build_mesh2d
-from params import HelixMeshParams
-from topology import build_topology
+from mesh_framework.geometries.helix_pipe.extrude import build_mesh3d
+from mesh_framework.geometries.helix_pipe.mesh2d import build_mesh2d
+from mesh_framework.geometries.helix_pipe.params import HelixMeshParams
+from mesh_framework.geometries.helix_pipe.topology import build_topology
 
 
 def _build_default_3d():
@@ -39,13 +35,8 @@ def _build_default_3d():
     mesh3d = build_mesh3d(mesh2d, params)
     return params, points, patches, mesh2d, mesh3d
 @pytest.fixture
-def workspace_tmpdir() -> Path:
-    root = Path(__file__).resolve().parents[1] / f".tmp-test-export-gmsh-{uuid.uuid4().hex}"
-    root.mkdir(parents=True, exist_ok=False)
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def workspace_tmpdir(tmp_path) -> Path:
+    return tmp_path
 
 
 def test_collect_face_adjacency_builds() -> None:
@@ -195,6 +186,25 @@ def test_export_gmsh_writes_file(workspace_tmpdir: Path) -> None:
 
     assert outfile.exists()
     assert outfile.stat().st_size > 0
+
+
+@pytest.mark.parametrize("fluid_only", [True, False])
+def test_native_export_has_positive_hex_jacobians(workspace_tmpdir: Path, fluid_only: bool) -> None:
+    import gmsh
+
+    params = HelixMeshParams(length=0.012, n_z=2)
+    mesh3d = build_mesh3d(build_mesh2d(*build_topology(params)), params)
+    outfile = workspace_tmpdir / "export.msh"
+    export_gmsh_discrete(mesh3d, params, outfile=str(outfile), fluid_only=fluid_only)
+
+    gmsh.initialize()
+    try:
+        gmsh.open(str(outfile))
+        _, determinants, _ = gmsh.model.mesh.getJacobians(5, [0.0, 0.0, 0.0])
+        assert len(determinants) > 0
+        assert all(determinant > 0 for determinant in determinants)
+    finally:
+        gmsh.finalize()
 
 
 def test_export_file_contains_physical_names(workspace_tmpdir: Path) -> None:

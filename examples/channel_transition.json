@@ -1,0 +1,29 @@
+{
+  "type": {
+    "channel_transition": {
+      "geometry": {
+        "outer_half_width": 0.0014737604307,
+        "channel_top_half_width": 0.0011737604307,
+        "bottom_y": -0.0002,
+        "top_y": 0.0012,
+        "z_min": 0.0025001,
+        "z_max": 0.003928,
+        "floor_half_width_at_z_min": 0.000480980534176,
+        "floor_half_width_at_z_max": 0.001058230542918,
+        "floor_y_at_z_min": 7.002075400847e-08,
+        "floor_y_at_z_max": 0.000999896364565
+      },
+      "resolution": {
+        "n_width": 5,
+        "n_side": 2,
+        "n_lower": 3,
+        "n_upper": 5,
+        "n_z": 5
+      }
+    }
+  },
+  "output": {
+    "mode": "export_gmsh_full",
+    "path": "outputs/channel_transition/channel_transition.msh"
+  }
+}

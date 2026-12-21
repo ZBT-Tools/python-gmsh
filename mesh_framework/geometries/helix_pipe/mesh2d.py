@@ -8,8 +8,8 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch as LegendPatch
 import numpy as np
 
-from params import HelixMeshParams
-from topology import Patch2D, Point2D, patch_boundary_xy, point_xy
+from .params import HelixMeshParams
+from .topology import Patch2D, Point2D, patch_boundary_xy, point_xy
 
 
 @dataclass
@@ -260,6 +260,16 @@ def _quad_signed_area(nodes: dict[int, tuple[float, float]], quad: tuple[int, in
     )
 
 
+def _quad_is_strictly_clockwise(xy: list[tuple[float, float]]) -> bool:
+    for i, (x, y) in enumerate(xy):
+        next_x, next_y = xy[(i + 1) % 4]
+        prev_x, prev_y = xy[i - 1]
+        corner_jacobian = (next_x - x) * (prev_y - y) - (next_y - y) * (prev_x - x)
+        if not corner_jacobian < 0:
+            return False
+    return True
+
+
 def build_mesh2d(
     points: dict[str, Point2D],
     patches: list[Patch2D],
@@ -312,10 +322,12 @@ def build_mesh2d(
                     patch.kind,
                 )
                 area = _quad_signed_area(nodes, quad)
-                if area <= 0.0 or math.isclose(area, 0.0, abs_tol=1.0e-15):
+                if not math.isfinite(area) or area <= 0.0 or math.isclose(area, 0.0, abs_tol=1.0e-15):
                     raise ValueError(
                         f"Non-positive quad area in patch {patch.name} at local cell (i={i}, j={j})."
                     )
+                if not _quad_is_strictly_clockwise([nodes[node_id] for node_id in quad[:4]]):
+                    raise ValueError(f"Concave or degenerate quad in patch {patch.name} at local cell (i={i}, j={j}).")
                 quads.append(quad)
 
     return Mesh2D(nodes=nodes, patch_grids=patch_grids, quads=quads)

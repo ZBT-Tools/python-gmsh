@@ -8,8 +8,8 @@ from matplotlib.lines import Line2D
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import numpy as np
 
-from mesh2d import Mesh2D, PatchGrid2D
-from params import HelixMeshParams
+from .mesh2d import Mesh2D, PatchGrid2D
+from .params import HelixMeshParams
 
 
 @dataclass
@@ -77,6 +77,11 @@ def build_mesh3d(
     params: HelixMeshParams,
 ) -> Mesh3D:
     params.validate()
+    total_twist = params.total_twist
+    # At a half-turn, the interpolated cross-section collapses halfway through a layer.
+    # Larger turns are under-resolved by the straight edges of the hexahedra.
+    if not abs(total_twist / params.n_z) < math.pi - 1.0e-12:
+        raise ValueError("Axial twist must be less than 180 degrees per layer. Increase n_z.")
 
     nodes: dict[int, tuple[float, float, float]] = {}
     node_layers: dict[tuple[int, int], int] = {}
@@ -84,7 +89,7 @@ def build_mesh3d(
 
     for layer in range(params.n_z + 1):
         z = params.length * layer / params.n_z
-        phi = params.total_twist * layer / params.n_z
+        phi = total_twist * layer / params.n_z
         for node2d_id in sorted(mesh2d.nodes):
             x2, y2 = mesh2d.nodes[node2d_id]
             nodes[next_node_id] = twist_point(x2, y2, z, phi)

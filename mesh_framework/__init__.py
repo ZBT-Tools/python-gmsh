@@ -1,4 +1,4 @@
-from .config import DEFAULT_CONFIG_PATH, MeshGeneratorConfig
+from .config import DEFAULT_CONFIG_PATH
 
 __all__ = [
     "DEFAULT_CONFIG_PATH",
@@ -22,6 +22,10 @@ __all__ = [
 
 
 def __getattr__(name: str):
+    if name == "MeshGeneratorConfig":
+        from .compat import MeshGeneratorConfig
+
+        return MeshGeneratorConfig
     if name in {
         "CrossSectionPatch",
         "CrossSectionPoint",
