@@ -19,10 +19,7 @@ helix_mesh/.tmp-test-export-avl-*/
 outputs/
 
 # Generated debug plots
-debug_cross_section.png
-debug_cross_section_mesh.png
-debug_3d_preview.png
-preview_*.png
+*.png
 
 # Generated mesh and conversion artifacts
 *.msh
